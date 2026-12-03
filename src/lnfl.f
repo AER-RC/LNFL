@@ -374,6 +374,7 @@ C#    DATA CFORM/'BUFFERED   '/                                          LN02200
 C
       HNAMLNFL= '           lnfl.f:'     
       HVRLNFL = '$Revision$'
+      IF80=0
       nwvco2=0
       nco2co2=0
 c
@@ -398,7 +399,7 @@ C                                                                        LN02240
       do 5 m=1,64
          n_negepp(m) = 0
          n_resetepp(m) = 0
-         do 4 iso=1,iso_max(m)
+         do 4 iso=1,36
             iexiso(m,iso) = 0
  4       continue
  5    continue
@@ -435,8 +436,8 @@ C     HID CONTAINS 72 CHARACTERS OF HEADER IDENTIFICATION.               LN02430
 C                                                                        LN02440
 C     CHID08 CONTAINS THE CVS VERSION NUMBER OF LNFL.F, AND
 C 
-C     CHID10 CONTAINS THE FLAG "I" FOR THE ISOTOPE INCLUSION
-C     IN TAPE3, TESTED IN LBLRTM
+C     CHID10 DECLARES THE V2 IDENTIFIER LAYOUT IN TAPE3.
+C     OLD READERS EXPECTING A FINAL 'I' REJECT THIS NEW FORMAT.
 C
       READ (CHID08,902) HID(8)                                           LN02450
       READ (CHID10,902) HID(10)                                          LN02450
@@ -601,7 +602,7 @@ c
 c     change imrg2 to indicate that internal coupled lines should be
 c     written to TAPE2 and merged with TAPE1
 c
-      if (imrg2.eq.1 .and. icplstr.eq.0) imrg2 = -1
+      IF (IMRG2.EQ.1.AND.ICPLSTR.EQ.0.AND.IF80.NE.1) IMRG2=-1
 
       IF (INLTE.EQ.1) THEN                                               LN03210
          READ (GNLTE,902) HID(9)                                         LN03220
@@ -722,7 +723,7 @@ C                                                                        LN03790
          IF (IMRG2.EQ.-1.AND.I2.GE.1) IC = IOUTC(I2)                     LN03830
          IF (MOL1(I).EQ.0) GO TO 80                                      LN03840
    50    IF (N2.LT.1) GO TO 70                                           LN03850
-         IF (IMRG2.EQ.1) THEN                                            LN03860
+         IF (IMRG2.EQ.1.OR.IMRG2.EQ.2) THEN
             IF (MOL2(I2).EQ.0) GO TO 60                                  LN03870
             IF (VNU1(I).LE.VNU2(I2)) GO TO 70                            LN03880
             CALL MOVE (LINMRG,I2,VNU2,STR2,ALF2,EPP2,MOL2,AMOL2,HWHM2,   LN03890
@@ -774,7 +775,7 @@ C                                                                        LN04070
    90 IF (N2.LT.0) GO TO 110                                             LN04410
       IF (I2.GT.N2) GO TO 110                                            LN04420
       IF (I2.EQ.0) GO TO 100                                             LN04430
-      IF (IMRG2.EQ.1) THEN                                               LN04440
+      IF (IMRG2.EQ.1.OR.IMRG2.EQ.2) THEN
          CALL MOVE (LINMRG,I2,VNU2,STR2,ALF2,EPP2,MOL2,AMOL2,HWHM2,      LN04450
      *              TMPAL2,PSHIF2,IFG2,MOLCNT,ALIN2)                     LN04460
       ELSEIF (IMRG2.EQ.-1) THEN                                          LN04470
@@ -850,8 +851,9 @@ C            MJA, test new TAPE8 output 01-20-2012
                    !Write broadening flags only on main line, not line coupling
                    !lines
                      if (IFLG(J).GE.0) then !main line
-                        imol = mod(MOL3(J),100)
-                        iiso = floor(MOL3(J)/100.0) 
+                        CALL LNFL_UNPACK_ID(MOL3(J),IMOL,IISO,
+     *                                      IDLOW,IDUP,IDERR)
+                        IF (IDERR.NE.0) STOP 'Bad V2 output ID'
                         CALL ISO_ENCODE (IISO,SISO,IOSISO)
                         IF (IOSISO.NE.0) then
                            print * ,"J: ", J
@@ -1146,6 +1148,7 @@ c*******************************************************************************
      *                 TMPAL2,PSHIF2,IFG2,MOLCNT,ALIN2)                  LN08590
 C                                                                        LN08600
       IMPLICIT REAL*8           (V)                                     !LN08610
+      INTEGER IDISO,IDLOW,IDUP,IDERR
 C                                                                        LN08620
       COMMON /BUFID/ HID(10),HMOL(64),MOLIND(64),MCNTLC(64),MCNTNL(64),  LN08630
      *               SUMSTR(64),NMOL,FLINLO,FLINHI,ILIN,ILINLC,ILINNL,   LN08640
@@ -1176,7 +1179,8 @@ C                                                                        LN08770
 C                                                                        LN08800
       EQUIVALENCE (AMOL3(1),MOL3(1))                                     LN08810
 C                                                                        LN08820
-      M = MOD(MOL2(I),100)                                               LN08830
+      CALL LNFL_UNPACK_ID(MOL2(I),M,IDISO,IDLOW,IDUP,IDERR)
+      IF (IDERR.NE.0) STOP 'MOVE: invalid primary V2 identifier'
       ILIN3 = ILIN3+1                                                    LN08840
       NWDS = NWDS+9                                                      LN08850
       VNU3(ILIN3) = VNU2(I)                                              LN08860
@@ -1237,8 +1241,7 @@ C         MCNTLC(M) = MCNTLC(M)+1   Don't double count coupled lines MJA
          ILINLC = ILINLC+1                                               
       ENDIF                                                              
 c
-      MIS = MOD(MOL2(I),1000)                                            LN09143
-      IF (MIS.NE.MOL2(I)) THEN                                           LN09146
+      IF (IDLOW.NE.0.OR.IDUP.NE.0) THEN
          MCNTNL(M) = MCNTNL(M)+1                                         LN09150
          ILINNL = ILINNL+1                                               LN09160
       ENDIF                                                              LN09165
@@ -1352,6 +1355,7 @@ C     (b) set code to read in self-line coupling parameters if IFLAG
 C         is "-5" and add them to the arrays
 C                                                                        LN09920
       IMPLICIT REAL*8           (V)                                     !LN09930
+      INTEGER LNFL_LINE_ID
 C                                                                        LN09940
       COMMON /BUFID/ HID(10),HMOL(64),MOLIND(64),MCNTLC(64),MCNTNL(64),  LN09950
      *               SUMSTR(64),NMOL,FLINLO,FLINHI,ILIN,ILINLC,ILINNL,   LN09960
@@ -1800,7 +1804,7 @@ c
                go to 50
             endif
 c
-            MOL = MOL+100*ISO                                            LN10670
+            MOL = LNFL_LINE_ID(MOL,ISO,0,0)
             IF (IFLAG.LT.0) THEN                                         LN10680
                IFLAG = IABS(IFLAG)                                       LN10690
             ELSE                                                         LN10700
@@ -1824,8 +1828,10 @@ c     at this stage, map vibrational designations to numeric form
             ivlo = -99
 
             do lvl=1,n_lvl_v(m_cl)
-               if (hvib_u .eq. h_vib(m_cl,lvl)) ivup = lvl
-               if (hvib_l .eq. h_vib(m_cl,lvl)) ivlo = lvl
+               IF (IVUP.EQ.-99.AND.HVIB_U.EQ.H_VIB(M_CL,LVL))
+     *             IVUP=LVL
+               IF (IVLO.EQ.-99.AND.HVIB_L.EQ.H_VIB(M_CL,LVL))
+     *             IVLO=LVL
 c              write (*,*) lvl,ivup,ivlo,hvib_u,hvib_l,h_vib(m_cl,lvl)
             end do
 
@@ -2025,6 +2031,7 @@ C     (b) set code to read in self-line coupling parameters if IFLAG
 C         is "-5" and add them to the arrays
 C                                                                        LN09920
       IMPLICIT REAL*8           (V)                                     !LN09930
+      INTEGER LNFL_LINE_ID
 C                                                                        LN09940
       COMMON /BUFID/ HID(10),HMOL(64),MOLIND(64),MCNTLC(64),MCNTNL(64),  LN09950
      *               SUMSTR(64),NMOL,FLINLO,FLINHI,ILIN,ILINLC,ILINNL,   LN09960
@@ -2242,7 +2249,7 @@ c
                go to 50
             endif
 c
-            MOL = MOL+100*ISO                                            LN10670
+            MOL = LNFL_LINE_ID(MOL,ISO,0,0)
 C           MJA 01-19-2012
 C           If line coupling (IFLAG < 0) take absolute value of IFLAG
 C           and place in IFLAGM1
@@ -2427,6 +2434,7 @@ C     (b) set code to read in self-line coupling parameters if IFLAG
 C         is "-5" and add them to the arrays
 C                                                                        LN11580
       IMPLICIT REAL*8           (V)                                     !LN11590
+      INTEGER LNFL_LINE_ID
 C                                                                        LN11600
       COMMON /BUFID/ HID(10),HMOL(64),MOLIND(64),MCNTLC(64),MCNTNL(64),  LN11610
      *               SUMSTR(64),NMOL,FLINLO,FLINHI,ILIN,ILINLC,ILINNL,   LN11620
@@ -2613,7 +2621,7 @@ c
                go to 50
             endif
 c
-            MOL = MOL+100*ISO
+            MOL = LNFL_LINE_ID(MOL,ISO,0,0)
             IF (IFLAG.LT.0) THEN                                         LN12320
                IFLAG = IABS(IFLAG)                                       LN12330
             ELSE                                                         LN12340
@@ -3846,6 +3854,7 @@ c-----------------------------------------------------------------------
       SUBROUTINE VIBQ1 (MOL,IVUP,IVLO)                                   LN13160
 C                                                                        LN13170
       IMPLICIT REAL*8           (V)                                     !LN13180
+      INTEGER LNFL_LINE_ID,IDISO,IDLOW,IDUP,IDERR
 C                                                                        LN13190
 C                                                                        LN13200
 C     THIS SUBROUTINE MAPS THE TWO VIBRATIONAL LEVEL                     LN13210
@@ -3867,7 +3876,8 @@ C                                                                        LN13290
 C                                                                        LN13360
       DATA NUMH2O,NUMCO2,NUMO3,NUMCO,NUMNO / 8,26,18,3,3 /               LN13370
       MOL2 = MOL                                                         LN13380
-      MOL1 = MOD(MOL2,100)                                               LN13400
+      CALL LNFL_UNPACK_ID(MOL2,MOL1,IDISO,IDLOW,IDUP,IDERR)
+      IF (IDERR.NE.0) STOP 'VIBQ1: invalid V2 input identifier'
       IF (MOL1.GT.8) GO TO 210                                           LN13390
 C                                                                        LN13420
 C     MOL1 IS THE ORIGINAL MOLECULAR ID                                  LN13430
@@ -3883,7 +3893,7 @@ C                                                                        LN13520
       NLOW = IVLO                                                        LN13540
       IF (NLOW.GT.NUMH2O) RETURN                                         LN13550
       IF (NUPP.GT.NUMH2O) RETURN                                         LN13560
-      MOL = MOL2+1000*NLOW+100000*NUPP                                   LN13570
+      MOL = LNFL_LINE_ID(MOL1,IDISO,NLOW,NUPP)
 C                                                                        LN13580
       RETURN                                                             LN13590
 C                                                                        LN13600
@@ -3909,7 +3919,7 @@ C                                                                        LN13790
       RETURN                                                             LN13800
 C                                                                        LN13810
    50 NLOW = IMAP                                                        LN13820
-      MOL = MOL2+1000*NLOW+100000*NUPP                                   LN13830
+      MOL = LNFL_LINE_ID(MOL1,IDISO,NLOW,NUPP)
 C                                                                        LN13840
       RETURN                                                             LN13850
 C                                                                        LN13860
@@ -3938,7 +3948,7 @@ C                                                                        LN14080
       RETURN                                                             LN14090
 C                                                                        LN14100
   100 NLOW = IMAP                                                        LN14110
-      MOL = MOL2+1000*NLOW+100000*NUPP                                   LN14120
+      MOL = LNFL_LINE_ID(MOL1,IDISO,NLOW,NUPP)
 C                                                                        LN14130
       RETURN                                                             LN14140
 C                                                                        LN14150
@@ -3966,7 +3976,7 @@ C                                                                        LN14360
       RETURN                                                             LN14370
 C                                                                        LN14380
   150 NLOW = IMAP                                                        LN14390
-      MOL = MOL2+1000*NLOW+100000*NUPP                                   LN14400
+      MOL = LNFL_LINE_ID(MOL1,IDISO,NLOW,NUPP)
 C                                                                        LN14410
       RETURN                                                             LN14420
 C                                                                        LN14430
@@ -3996,7 +4006,7 @@ C                                                                        LN14660
       RETURN                                                             LN14670
 C                                                                        LN14680
   200 NLOW = IMAP                                                        LN14690
-      MOL = MOL2+1000*NLOW+100000*NUPP                                   LN14700
+      MOL = LNFL_LINE_ID(MOL1,IDISO,NLOW,NUPP)
 C                                                                        LN14710
   210 RETURN                                                             LN14720
 C                                                                        LN14730
@@ -4004,6 +4014,7 @@ C                                                                        LN14730
       SUBROUTINE RDFL82 (LINBCD,ILO,NMAX,IEOF,VLST)                      LN14750
 C                                                                        LN14760
       IMPLICIT REAL*8           (V)                                     !LN14770
+      INTEGER LNFL_LINE_ID
 C                                                                        LN14780
       COMMON /BUFID/ HID(10),HMOL(64),MOLIND(64),MCNTLC(64),MCNTNL(64),  LN14790
      *               SUMSTR(64),NMOL,FLINLO,FLINHI,ILIN,ILINLC,ILINNL,   LN14800
@@ -4106,7 +4117,8 @@ C                                                                        LN15510
          IFLG(I) = 0                                                     LN15630
          IF (STR(I).LT.SR(M)) MOL(I) = 0                                 LN15640
          IF (MOL(I).EQ.0) GO TO 50                                       LN15650
-         NMAX = I                                                        LN15660
+         IF (INLTE.NE.1) MOL(I)=LNFL_LINE_ID(M,ISO(I),0,0)
+         NMAX = I
          INUM = INUM+1                                                   LN15670
          IF (INUM.EQ.1) ILO = I                                          LN15680
    50 CONTINUE                                                           LN15690
@@ -4124,7 +4136,9 @@ C                                                                        LN15760
 C                                                                        LN15810
       RETURN                                                             LN15820
 C                                                                        LN15830
-   70 IF (NMAX.LT.1) IEOF = 99                                           LN15840
+   70 IEOF=1
+      IF (INLTE.EQ.1.AND.NMAX.GE.1)
+     *     CALL VIBQU (ILO,NMAX,NLIN,VNU,STR,ALF,EPP,MOL,ISO)
 C                                                                        LN15850
       RETURN                                                             LN15860
 C                                                                        LN15870
@@ -4511,6 +4525,7 @@ C-------------------------------------------------------------------------------
       SUBROUTINE BRDMATCH(iblock)
 
       IMPLICIT REAL*8           (V)                        
+      INTEGER LNFL_BASE_ID
 
       PARAMETER (MXBRD=270000)
 
@@ -4555,9 +4570,10 @@ c      write(0,*) 'vnu3=',vnu3
          END DO
       END DO
       DO IND = 1, 250
-c     molecule number is last 2 digits of MOL3, isotope number is 3rd digit from right
+         IF (IFLG(IND).LT.0.OR.MOL3(IND).LE.0) CYCLE
+c     molecule number is last 2 digits of MOL3, isotope occupies the next two digits
 C           molecule numbers:  H2O=1, CO2=2, O3=3, N2O=4, CO=5, CH4=6, O2=7
-         IF(MOL3(IND).EQ.101) THEN
+         IF(LNFL_BASE_ID(MOL3(IND)).EQ.101) THEN
 c            write(0,*) 'molec 101, ind=',ind
             IW = 1
             DO WHILE (VNU_WV_CO2(IW).LT.VNU3(IND))
@@ -4593,7 +4609,7 @@ c    $             7(f9.4,f7.4,f7.4))
             end if
          ENDIF
 
-         IF(MOL3(IND).EQ.107) THEN
+         IF(LNFL_BASE_ID(MOL3(IND)).EQ.107) THEN
 C******************O2_O2 FIRST**************************************
 c            write(0,*) 'molec O2_02, ind=',ind
             IW = 1    
@@ -4665,7 +4681,7 @@ c 910          format(i4,'  o2-h2o line#=',i5,2x,f12.6,2x,7i1,2x,
 c    $             7(f9.4,f7.4,f7.4))
             end if
          ENDIF
-         IF(MOL3(IND).EQ.102) THEN
+         IF(LNFL_BASE_ID(MOL3(IND)).EQ.102) THEN
 C******************CO2_CO2 FIRST**************************************
 c            write(0,*) 'molec CO2_CO2, ind=',ind
             IW = 1
@@ -4751,6 +4767,7 @@ C-------------------------------------------------------------------------------
 C     MJA, 06-05-2013
 C     Matches speed dependent parameters with main lines by quantum number
       IMPLICIT REAL*8           (V)                        
+      INTEGER LNFL_LINE_ID,LNFL_BASE_ID
 
       REAL*4 ADDDATA, SDEP_DATA
       INTEGER*4 IFLG,ADDFLAG
@@ -4787,13 +4804,14 @@ c      write(0,*) 'vnu3=',vnu3
  
       DO IW = 1, maxsdep
 C         print *, iw, molec_sdep(iw), iso_sdep(iw), vnu_sdep(iw)
-         temp_mol3 = molec_sdep(IW)+100*iso_sdep(IW)
+         temp_mol3=LNFL_LINE_ID(MOLEC_SDEP(IW),ISO_SDEP(IW),0,0)
          success = 0
  
          DO IND = 1, 250
+            IF (IFLG(IND).LT.0.OR.MOL3(IND).LE.0) CYCLE
 
             IF(VNU_SDEP(IW).eq.VNU3(IND) 
-     *          .and.temp_mol3 .eq.MOL3(IND)) then
+     *          .and.temp_mol3.eq.LNFL_BASE_ID(MOL3(IND))) then
                !write(6,903) temp_mol3, vnu_sdep(IW)
                !write(6,904) MOL3(IND),VNU3(IND)
   903          format('exact match, spd_dep_param line:',I3,F12.6)
@@ -4877,6 +4895,7 @@ C-------------------------------------------------------------------------------
       SUBROUTINE VIBQU (ILO,NMAX,NLIN,VNU,STR,ALF,EPP,MOL,NSO82)         LN16100
 C                                                                        LN16110
       IMPLICIT REAL*8           (V)                                     !LN16120
+      INTEGER LNFL_LINE_ID
 C                                                                        LN16130
 C                                                                        LN16140
 C    THIS SUBROUTINE COMPARES THE TWO VIBRATIONAL LEVEL                  LN16150
@@ -4947,10 +4966,10 @@ C                                                                        LN16900
       IF (ILO.LT.1) RETURN                                               LN16910
 C                                                                        LN16920
       DO 260 I = ILO, NMAX                                               LN16930
-         mol1 = mol(i)/10
-         iso  = mol(i)-mol1*10
-         MOL2 = mol(i)+100*ISO
-         IF (MOL(I).EQ.0) GO TO 260                                      LN16970
+         IF (MOL(I).EQ.0) GO TO 260
+         MOL1=MOL(I)
+         ISO=NSO82(I)
+         MOL2=LNFL_LINE_ID(MOL1,ISO,0,0)
          QIB1 = BLNK                                                     LN16980
          QIB2 = BLNK                                                     LN16990
          TI = HOL82(I)                                                   LN17000
@@ -4988,7 +5007,7 @@ C                                                                        LN17100
             GO TO 40                                                     LN17300
    30    CONTINUE                                                        LN17310
          GO TO 250                                                       LN17320
-   40    MOL2 = MOL2+1000*NLOW+100000*NUPP                               LN17330
+   40    MOL2 = LNFL_LINE_ID(MOL1,ISO,NLOW,NUPP)
 C                                                                        LN17340
 CPRT  PRINT 900,MOL2,TI                                                  LN17350
 C                                                                        LN17360
@@ -5024,7 +5043,7 @@ C                                                                        LN17420
             GO TO 90                                                     LN17660
    80    CONTINUE                                                        LN17670
          GO TO 250                                                       LN17680
-   90    MOL2 = MOL2+1000*NLOW+100000*NUPP                               LN17690
+   90    MOL2 = LNFL_LINE_ID(MOL1,ISO,NLOW,NUPP)
 C                                                                        LN17700
 CPRT  PRINT 900,MOL2,TI                                                  LN17710
 C                                                                        LN17720
@@ -5055,7 +5074,7 @@ c$$         IF (QIB1.NE.HTEST) GO TO 110                                 LN17890
             GO TO 140                                                    LN17990
   130    CONTINUE                                                        LN18000
          GO TO 250                                                       LN18010
-  140    MOL2 = MOL2+1000*NLOW+100000*NUPP                               LN18020
+  140    MOL2 = LNFL_LINE_ID(MOL1,ISO,NLOW,NUPP)
          GO TO 250                                                       LN18030
 C                                                                        LN18040
   150    CONTINUE                                                        LN18050
@@ -5081,7 +5100,7 @@ C                                                                        LN18090
             GO TO 190                                                    LN18250
   180    CONTINUE                                                        LN18260
          GO TO 250                                                       LN18270
-  190    MOL2 = MOL2+1000*NLOW+100000*NUPP                               LN18280
+  190    MOL2 = LNFL_LINE_ID(MOL1,ISO,NLOW,NUPP)
 C                                                                        LN18290
 CPRT  PRINT 900,MOL2,TI                                                  LN18300
 C                                                                        LN18310
@@ -5110,7 +5129,7 @@ C                                                                        LN18380
             GO TO 240                                                    LN18540
   230    CONTINUE                                                        LN18550
          GO TO 250                                                       LN18560
-  240    MOL2 = MOL2+1000*NLOW+100000*NUPP                               LN18570
+  240    MOL2 = LNFL_LINE_ID(MOL1,ISO,NLOW,NUPP)
   250    CONTINUE                                                        LN18580
 C                                                                        LN18590
          MOL(I) = MOL2                                                   LN18600
@@ -9446,7 +9465,7 @@ C                   HO2, O, ClONO2, NO+,HOBr,C2H4,CH3OH
      *           32*0.0 /
 C                                                                        LN19800
       DATA SR / 64*0.0 /                                                 LN19810
-      DATA CHID10 / '       I'/                                          LN19820
+      DATA CHID10 / 'LID2VIB2'/                                          LN19820
       DATA IRD,IPR,IPU / 5,66,7 /                                        LN19830
       DATA SUMSTR / 64*0. /,MCNTLC / 64*0 /,ILINLC / 0 /,IREC / 0 /,     LN19840
      *     IRECTL / 0 /                                                  LN19850
@@ -9465,3 +9484,48 @@ C     MJA, 01-19-2012 New array sizes to accommodate self line coupling
 C                                                                        LN19920
       END                                                                LN19930
 c_______________________________________________________________________________
+
+C-----------------------------------------------------------------------
+C     TAPE3 line-identifier version 2; HID(10) = 'LID2VIB2'.
+C     Primary records: M + 100*ISO + 10000*LOW + 1000000*UP.
+C     State zero means no tag. Companion coefficient records are NOT IDs.
+C     LNFL is built in single precision (32-bit default integers).
+      INTEGER FUNCTION LNFL_LINE_ID(M,ISO,NLOW,NUPP)
+      IMPLICIT NONE
+      INTEGER M,ISO,NLOW,NUPP
+      IF (M.LT.1.OR.M.GT.99.OR.ISO.LT.1.OR.ISO.GT.36.OR.
+     *    NLOW.LT.0.OR.NLOW.GT.99.OR.NUPP.LT.0.OR.NUPP.GT.99) THEN
+         WRITE(*,*) 'Invalid V2 line fields:',M,ISO,NLOW,NUPP
+         STOP 1
+      ENDIF
+      LNFL_LINE_ID=M+100*ISO+10000*NLOW+1000000*NUPP
+      END
+C
+      SUBROUTINE LNFL_UNPACK_ID(WORD,M,ISO,NLOW,NUPP,IERR)
+      IMPLICIT NONE
+      INTEGER WORD,M,ISO,NLOW,NUPP,IERR
+      M=0
+      ISO=0
+      NLOW=0
+      NUPP=0
+      IERR=1
+      IF (WORD.LE.0) RETURN
+      M=MOD(WORD,100)
+      ISO=MOD(WORD/100,100)
+      NLOW=MOD(WORD/10000,100)
+      NUPP=WORD/1000000
+      IF (M.LT.1.OR.ISO.LT.1.OR.ISO.GT.36.OR.NUPP.GT.99) RETURN
+      IERR=0
+      END
+C
+C     Identity for broadening/line matching, independent of state tags.
+      INTEGER FUNCTION LNFL_BASE_ID(WORD)
+      IMPLICIT NONE
+      INTEGER WORD,M,ISO,NLOW,NUPP,IERR
+      CALL LNFL_UNPACK_ID(WORD,M,ISO,NLOW,NUPP,IERR)
+      IF (IERR.NE.0) THEN
+         WRITE(*,*) 'Invalid primary V2 line identifier:',WORD
+         STOP 1
+      ENDIF
+      LNFL_BASE_ID=M+100*ISO
+      END
