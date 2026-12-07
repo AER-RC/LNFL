@@ -1100,9 +1100,9 @@ c
 c    The number of isotopes for a particular molecule:
       DATA (ISO_MAX(I),I=1,NMOL)/
 c     H2O, CO2, O3, N2O, CO, CH4, O2,
-     +  7,  12,  9,   5,  6,   4,  3,
+     +  7,  12,  5,   5,  6,   4,  3,
 c      NO, SO2, NO2, NH3, HNO3, OH, HF, HCl, HBr, HI,
-     +  3,   3,   2,   2,    2,  3,  2,   4,   4,  2,
+     +  3,   4,   3,   2,    2,  3,  2,   4,   4,  2,
 c     ClO, OCS, H2CO, HOCl, N2, HCN, CH3Cl, H2O2, C2H2, C2H6, PH3
      +  2,   6,    3,    2,  2,   3,     2,    1,    3,    2,   1,
 c     COF2, SF6, H2S, HCOOH, HO2, O, ClONO2, NO+, HOBr, C2H4,C3HOH
